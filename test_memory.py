@@ -31,7 +31,6 @@ import inspect
 import json
 import os
 import random
-import re
 import sys
 from pathlib import Path
 
@@ -218,7 +217,7 @@ def main():
     # ---- automata default 0.05: engine + registry agree ----
     check("automata: engine default density is 0.05",
           CellularErosion().density == 0.05, str(CellularErosion().density))
-    reg = json.loads((HERE / "primitives.json").read_text(encoding="utf-8"))
+    reg = json.loads((HERE / "gigglebitch" / "primitives.json").read_text(encoding="utf-8"))
     reg_auto = next(fx for fx in reg["effects"] if fx["name"] == "automata")
     reg_density = next(p for p in reg_auto["params"] if p["name"] == "density")
     check("automata: registry default density is 0.05",
@@ -303,7 +302,7 @@ def _simd_stable():
     from gigglebitch.presets import PRESETS
     names = ["concrete_psalm", "the_bureaucrat_of_broken_glass", "mildew_sonata",
              "six_psalms_for_broken_halftone"]
-    src = Image.open(HERE.parent / "vercel-apps" / "gigglebitch" / "assets" / "demo-tower.webp").convert("RGB")
+    src = Image.open(HERE / "assets" / "demo-tower.webp").convert("RGB")
     src.thumbnail((1200, 800))
 
     def _png(t):
@@ -316,7 +315,7 @@ def _simd_stable():
     for name in names:
         text = PRESETS.get(name)
         if text is None:
-            text = (HERE / "data" / "presets" / f"{name}.glitch").read_text()
+            text = (HERE / "gigglebitch" / "shipped_presets" / f"{name}.glitch").read_text()
         local[name] = hashlib.sha256(_png(text)).hexdigest()
     env = dict(os.environ)
     env["PYTHONHASHSEED"] = "0"
@@ -344,7 +343,7 @@ def _default_matches_explicit():
     import io
     from PIL import Image
     from gigglebitch.presets import PRESETS
-    src = Image.open(HERE.parent / "vercel-apps" / "gigglebitch" / "assets" / "demo-tower.webp").convert("RGB")
+    src = Image.open(HERE / "assets" / "demo-tower.webp").convert("RGB")
     src.thumbnail((480, 320))
     text = PRESETS["petri_elegy"]
     explicit = text.replace("layer automata iterations 4..12 thresh 0.4..0.6",

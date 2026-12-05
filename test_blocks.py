@@ -1,7 +1,8 @@
 """verify blocks + aliases for the gigglebitch dsl, end to end:
 parser definitions and references, the snapshot-stack compile, the
-sealed-room semantics, the error catalogue, the registry + builder
-prompt, and POST /dsl/validate.
+sealed-room semantics, and the error catalogue. (the registry +
+builder-prompt and POST /dsl/validate checks live in
+test_api_blocks.py in the gigglebitch api repo.)
 
 checks:
   - definitions: block + alias, top-level only, empty block, unclosed
@@ -57,27 +58,22 @@ if os.environ.get("PYTHONHASHSEED") != "0":
 
 import hashlib
 import io
-import json
 from pathlib import Path
 
-import httpx
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from gigglebitch.dsl import (  # noqa: E402
-    DslValidationError,
     compile_dsl,
     count_layers,
     parse_document,
-    parse_layers,
     serialize_document,
     serialize_layers,
 )
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
-DEMO = HERE.parent / "vercel-apps" / "gigglebitch" / "assets" / "demo-tower.webp"
+DEMO = HERE / "assets" / "demo-tower.webp"
 
 failures = []
 
@@ -350,35 +346,6 @@ def main():
     check("serialise: explicit fade normal on a reference is kept", serialize_document(layers, defs) == "block a {\n  layer invert\n}\na blend normal\n", repr(serialize_document(layers, defs)))
     layers, defs, _ = parse_ok("layer scanline bands 12 fade screen 80%\n")
     check("serialise: explicit fade on an effect layer is kept", serialize_layers(layers) == "layer scanline bands 12 fade screen 80%\n", repr(serialize_layers(layers)))
-
-    # ---- registry + builder prompt ----
-    registry = json.loads((HERE / "primitives.json").read_text())
-    kw = [k["name"] for k in registry.get("keywords", [])]
-    check("registry: keywords include block, alias, ?", "block" in kw and "alias" in kw and "?" in kw, str(kw))
-    check("registry: dsl_syntax teaches blocks + aliases", "block" in registry["dsl_syntax"] and "alias" in registry["dsl_syntax"] and "sealed" in registry["dsl_syntax"], registry["dsl_syntax"][:80])
-    check("registry: dsl_syntax names the exit blend", "exit blend" in registry["dsl_syntax"], "")
-    from builder import registry_prompt_text  # noqa: E402
-    prompt = registry_prompt_text()
-    check("builder prompt: teaches blocks + aliases", "block" in prompt and "alias" in prompt and "?" in prompt, prompt[:200])
-    check("builder prompt: a block with no placeholders takes no arguments", "no placeholders" in prompt, "")
-    check("builder prompt: never leaves a ? unfilled", "never" in prompt.lower() and "?" in prompt, "")
-
-    # ---- POST /dsl/validate (live server) ----
-    try:
-        with httpx.Client(trust_env=False, timeout=30) as c:
-            r = c.post(f"{BASE}/dsl/validate", json={"dsl": CEL})
-            check("validate: cel-shading block accepted", r.status_code == 200 and r.json().get("valid") is True, f"{r.status_code} {r.text[:200]}")
-            if r.status_code == 200 and r.json().get("valid"):
-                check("validate: normalized round-trips the block", r.json().get("normalized") == CEL, repr(r.json().get("normalized")))
-                check("validate: layers counts the reference line (definitions 0, a block reference 1)", r.json().get("layers") == 1, str(r.json().get("layers")))
-            r = c.post(f"{BASE}/dsl/validate", json={"dsl": "block softblur {\n  layer blur mode gaussian radius ?\n}\nsoftblur\n"})
-            check("validate: unfilled placeholder rejected with the exact error", r.status_code == 200 and r.json().get("valid") is False and any("needs a value for radius" in e for e in r.json().get("errors", [])), f"{r.status_code} {r.text[:300]}")
-            r = c.post(f"{BASE}/dsl/validate", json={"dsl": "block a {\n  a\n}\na\n"})
-            check("validate: cyclic block rejected", r.status_code == 200 and r.json().get("valid") is False and any("uses itself" in e for e in r.json().get("errors", [])), f"{r.status_code} {r.text[:300]}")
-            r = c.post(f"{BASE}/dsl/validate", json={"dsl": "block celshade {\n  layer edges mode sobel threshold ?\n}\ncelshade 150%\n"})
-            check("validate: out-of-range fill names the value as written", r.status_code == 200 and r.json().get("valid") is False and any("threshold is 150%" in e for e in r.json().get("errors", [])), f"{r.status_code} {r.text[:300]}")
-    except Exception as e:  # noqa: BLE001 - server may not be running
-        print(f"skip /dsl/validate checks (no server on {BASE}): {e}")
 
     print(f"\n{len(failures)} failures: {failures}" if failures else "\nall checks passed")
     return 1 if failures else 0

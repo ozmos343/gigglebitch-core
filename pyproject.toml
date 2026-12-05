@@ -27,6 +27,7 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 include = ["gigglebitch", "gigglebitch.filters"]
+namespaces = true
 
 [tool.setuptools.package-data]
 gigglebitch = ["primitives.json", "shipped_presets/*.glitch"]

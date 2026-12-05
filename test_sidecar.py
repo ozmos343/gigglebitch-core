@@ -2,9 +2,9 @@
 
 starts the gigglebitch-renderer binary on a test port, renders
 through it via run_pipeline with GIGGLE_RENDERER_URL set, and
-checks the hashes match in-process rust exactly, the /health mode
-reporting in each dispatch state, and the fallback chain
-(sidecar down -> in-process rust -> python).
+checks the hashes match in-process rust exactly, and the transport
+itself. (the api /health modes + render fallback over HTTP live in
+test_api_sidecar.py in the gigglebitch api repo.)
 
 also checks the transport itself, with raw HTTP: the multipart
 request shape (negatives -> clean 400s), the oversized-body cap,
@@ -22,10 +22,8 @@ import hashlib
 import io
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -36,9 +34,6 @@ HERE = Path(__file__).parent
 BIN = HERE / "rust" / "gigglebitch-core" / "target" / "release" / "gigglebitch-renderer"
 SIDECAR_PORT = 18099
 SIDECAR_URL = f"http://127.0.0.1:{SIDECAR_PORT}"
-API_PORT = 18080
-API_BASE = f"http://127.0.0.1:{API_PORT}"
-DEAD_URL = "http://127.0.0.1:18098"  # nothing listens here
 
 FAILURES = []
 
@@ -85,10 +80,11 @@ def _dsl_for(case):
         name = dsl[len("preset "):]
         if name in PRESETS:
             return PRESETS[name]
-        # the shipped .glitch files live in data/presets/ (the
-        # api seeds the global layer from there); gigglebitch/
-        # presets/ holds only the 8 builtins above.
-        return (HERE / "data" / "presets" / f"{name}.glitch").read_text(encoding="utf-8")
+        # the shipped .glitch files live in
+        # gigglebitch/shipped_presets/ (the api seeds the global
+        # layer from there); gigglebitch/presets/ holds only the
+        # 8 builtins above.
+        return (HERE / "gigglebitch" / "shipped_presets" / f"{name}.glitch").read_text(encoding="utf-8")
     return dsl
 
 
@@ -112,31 +108,8 @@ def _start_sidecar():
     return proc
 
 
-def _start_api(data_dir, renderer_url, rust_core):
-    env = dict(
-        os.environ,
-        PYTHONHASHSEED="0",
-        GIGGLE_API_TOKEN="test-token",
-        GIGGLE_API_URL=API_BASE,
-        GIGGLE_DATA_DIR=str(data_dir),
-        GIGGLE_OWNERS="111111",
-        GIGGLE_RENDERER_URL=renderer_url,
-        GIGGLE_RUST_CORE=rust_core,
-    )
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "server:app", "--host", "127.0.0.1",
-         "--port", str(API_PORT)],
-        cwd=str(HERE), env=env,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return proc
-
-
 def main():
-    from gigglebitch._rust import (
-        renderer_mode,
-        sidecar_available,
-        sidecar_url,
-    )
+    from gigglebitch._rust import renderer_mode, sidecar_available
 
     if not BIN.exists():
         print("sidecar binary not built — run this first:")
@@ -414,112 +387,6 @@ def main():
             proc.terminate()
             proc.wait(timeout=10)
         os.environ.pop("GIGGLE_RENDERER_URL", None)
-
-    # ---- API /health modes + render fallback, over HTTP ----
-    tmp = Path(tempfile.mkdtemp(prefix="giggle-sidecar-test-"))
-    try:
-        # dead sidecar URL + flag on: mode is rust-in-process,
-        # renders still succeed (fallback), sidecar reported down.
-        api = _start_api(tmp / "data", DEAD_URL, "1")
-        try:
-            check("api up (dead sidecar)", _wait_health(API_BASE))
-            h = httpx.get(API_BASE + "/health", timeout=5, trust_env=False).json()
-            check("api /health mode rust-in-process (sidecar down)",
-                  h.get("renderer", {}).get("mode") == "rust-in-process",
-                  str(h.get("renderer")))
-            check("api /health sidecar configured+unavailable",
-                  h.get("renderer", {}).get("sidecar", {}).get("configured") is True
-                  and h.get("renderer", {}).get("sidecar", {}).get("available") is False,
-                  str(h.get("renderer")))
-            img = _tower()
-            buf = io.BytesIO()
-            img.save(buf, format="PNG")
-            r = httpx.post(API_BASE + "/render", files={"image": ("tower.png", buf.getvalue(), "image/png")},
-                           data={"dsl": CEL, "seed": "343"}, timeout=60, trust_env=False)
-            check("api /render 200 with dead sidecar (fallback)", r.status_code == 200,
-                  f"{r.status_code} {r.text[:200]}")
-            # /preview/stream with the sidecar down is a plain
-            # buffered PNG, not a multipart stream.
-            r = httpx.post(API_BASE + "/preview/stream", files={"image": ("tower.png", buf.getvalue(), "image/png")},
-                           data={"dsl": CEL, "seed": "343"}, timeout=60, trust_env=False)
-            check("api /preview/stream falls back to plain PNG (sidecar down)",
-                  r.status_code == 200
-                  and r.headers.get("content-type") == "image/png",
-                  f"{r.status_code} {r.headers.get('content-type')}")
-            if r.status_code == 200 and r.headers.get("content-type") == "image/png":
-                got = Image.open(io.BytesIO(r.content)).convert("RGB")
-                os.environ["GIGGLE_RUST_CORE"] = "1"
-                want = _render(CEL, img)
-                check("fallback preview png == in-process rust render",
-                      _sha(got) == _sha(want))
-        finally:
-            api.terminate()
-            api.wait(timeout=10)
-
-        # live sidecar: mode is rust-sidecar, render 200.
-        proc = _start_sidecar()
-        try:
-            check("sidecar restarts", _wait_health(SIDECAR_URL))
-            api = _start_api(tmp / "data", SIDECAR_URL, "1")
-            try:
-                check("api up (live sidecar)", _wait_health(API_BASE))
-                h = httpx.get(API_BASE + "/health", timeout=5, trust_env=False).json()
-                check("api /health mode rust-sidecar",
-                      h.get("renderer", {}).get("mode") == "rust-sidecar",
-                      str(h.get("renderer")))
-                img = _tower()
-                buf = io.BytesIO()
-                img.save(buf, format="PNG")
-                r = httpx.post(API_BASE + "/render", files={"image": ("tower.png", buf.getvalue(), "image/png")},
-                               data={"dsl": CEL, "seed": "343"}, timeout=60, trust_env=False)
-                check("api /render 200 via sidecar", r.status_code == 200,
-                      f"{r.status_code} {r.text[:200]}")
-                if r.status_code == 200:
-                    got = Image.open(io.BytesIO(r.content)).convert("RGB")
-                    os.environ["GIGGLE_RUST_CORE"] = "1"
-                    want = _render(CEL, img)
-                    check("api sidecar render == in-process rust",
-                          _sha(got) == _sha(want))
-                # /preview/stream: bureaucrat at 800px is 9 fx
-                # layers -> 9 JPEG frames + final PNG, the PNG
-                # byte-identical to the buffered /render.
-                img800 = _tower(800, 533)
-                buf800 = io.BytesIO()
-                img800.save(buf800, format="PNG")
-                bureau = _dsl_for(("bureaucrat 1200px",
-                                   "preset the_bureaucrat_of_broken_glass", 1200, 800))
-                r = httpx.post(API_BASE + "/render", files={"image": ("tower.png", buf800.getvalue(), "image/png")},
-                               data={"dsl": bureau, "seed": "343"}, timeout=60, trust_env=False)
-                ref_png = r.content if r.status_code == 200 else b""
-                r = httpx.post(API_BASE + "/preview/stream", files={"image": ("tower.png", buf800.getvalue(), "image/png")},
-                               data={"dsl": bureau, "seed": "343"}, timeout=60, trust_env=False)
-                stream_ok = False
-                stream_detail = f"{r.status_code} {r.headers.get('content-type')}"
-                if (r.status_code == 200
-                        and r.headers.get("content-type", "").startswith("multipart/x-mixed-replace")):
-                    boundary = r.headers["content-type"].split("boundary=")[1]
-                    parts = _parse_mixed(r.content, boundary)
-                    jpegs = [p for p in parts if p[0] == "image/jpeg"]
-                    pngs = [p for p in parts if p[0] == "image/png"]
-                    sizes = {Image.open(io.BytesIO(b)).size for _, b in jpegs}
-                    stream_ok = (len(jpegs) == 9 and len(pngs) == 1
-                                 and sizes == {(400, 266)}
-                                 and pngs[0][1] == ref_png)
-                    stream_detail = (f"{len(parts)} parts, {len(jpegs)} jpeg "
-                                     f"{sorted(sizes)}, final png "
-                                     f"{'== /render' if pngs and pngs[0][1] == ref_png else '!= /render'}")
-                check("api /preview/stream 9 jpeg frames + final png == /render",
-                      stream_ok, stream_detail)
-            finally:
-                api.terminate()
-                api.wait(timeout=10)
-        finally:
-            proc.terminate()
-            proc.wait(timeout=10)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-        os.environ.pop("GIGGLE_RENDERER_URL", None)
-        os.environ.pop("GIGGLE_RUST_CORE", None)
 
     print()
     if FAILURES:

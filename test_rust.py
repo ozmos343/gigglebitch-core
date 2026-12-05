@@ -124,7 +124,7 @@ def _subprocess_hash(dsl, w=1200, h=800, seed=343):
 
 def main():
     img = _tower()
-    reg = json.loads((HERE / "primitives.json").read_text(encoding="utf-8"))
+    reg = json.loads((HERE / "gigglebitch" / "primitives.json").read_text(encoding="utf-8"))
 
     # ---- boundary ----
     check("extension importable", rust_core_available())
@@ -178,7 +178,7 @@ def main():
     check("ascii stack deterministic across processes", h3 == h3b, err or f"{h3} vs {h3b}")
 
     # ---- all 77 presets render through rust, deterministic ----
-    presets = dict(load_preset_dir(HERE / "data" / "presets"))
+    presets = dict(load_preset_dir(HERE / "gigglebitch" / "shipped_presets"))
     presets.update(PRESETS)
     check("77 shipped presets found", len(presets) == 77, f"got {len(presets)}")
     failed = []

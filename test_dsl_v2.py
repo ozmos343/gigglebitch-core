@@ -37,10 +37,7 @@ checks:
   - invalid lines give dsl:line:col errors with did-you-mean
     suggestions (unknown effect / param / blend, duplicate param,
     >20 layers, bad %, bad fraction, bad px)
-  - POST /dsl/validate (against a running server, base_url arg):
-    accepts a good dsl (valid, layers, normalized round-trip),
-    rejects a bad one with every error in dsl:line:col form,
-    no image in or out
+  - (POST /dsl/validate lives in test_api_dsl_v2.py in the api repo)
   - the registry carries the dsl in dsl_syntax + keywords (layer,
     use, as, blend, fade, mode) and the parser agrees with it on the %
     params (same check test_builder.py runs)
@@ -67,7 +64,6 @@ import json
 import subprocess
 from pathlib import Path
 
-import httpx
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
@@ -83,7 +79,7 @@ from gigglebitch.dsl import (  # noqa: E402
 from gigglebitch.presets import PRESETS  # noqa: E402
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
-DEMO = HERE.parent / "vercel-apps" / "gigglebitch" / "assets" / "demo-tower.webp"
+DEMO = HERE / "assets" / "demo-tower.webp"
 
 failures = []
 
@@ -127,14 +123,14 @@ def main():
     fullres_base = baseline["fullres"]
 
     # ---- every shipped preset parses, renders deterministically ----
-    names = sorted(f.split("/")[-1][:-7] for f in glob.glob(str(HERE / "data" / "presets" / "*.glitch")))
+    names = sorted(f.split("/")[-1][:-7] for f in glob.glob(str(HERE / "gigglebitch" / "shipped_presets" / "*.glitch")))
     names = sorted(set(names) | set(PRESETS))
     check("77 shipped presets", len(names) == 77, str(len(names)))
     bad_parse = []
     for name in names:
         text = PRESETS.get(name)
         if text is None:
-            text = (HERE / "data" / "presets" / f"{name}.glitch").read_text()
+            text = (HERE / "gigglebitch" / "shipped_presets" / f"{name}.glitch").read_text()
         try:
             compile_dsl(text, 343)
         except Exception as e:  # noqa: BLE001 - collecting names
@@ -151,7 +147,7 @@ def main():
     for name in names:
         text = PRESETS.get(name)
         if text is None:
-            text = (HERE / "data" / "presets" / f"{name}.glitch").read_text()
+            text = (HERE / "gigglebitch" / "shipped_presets" / f"{name}.glitch").read_text()
         try:
             png = render_png(compile_dsl(text, 343), img)
             png2 = render_png(compile_dsl(text, 343), img)
@@ -177,7 +173,7 @@ def main():
     for name in FULLRES_SUBSET:
         text = PRESETS.get(name)
         if text is None:
-            text = (HERE / "data" / "presets" / f"{name}.glitch").read_text()
+            text = (HERE / "gigglebitch" / "shipped_presets" / f"{name}.glitch").read_text()
         try:
             sha = hashlib.sha256(render_png(compile_dsl(text, 343), full_img)).hexdigest()
         except Exception as e:  # noqa: BLE001
@@ -439,7 +435,7 @@ def main():
         check(f"automata: {label}", lo <= mean <= hi, f"mean {mean:.3f}")
 
     # ---- registry agrees with the parser ----
-    reg = json.loads((HERE / "primitives.json").read_text())
+    reg = json.loads((HERE / "gigglebitch" / "primitives.json").read_text())
     from gigglebitch.dsl import PERCENT_PARAMS  # noqa: E402
     reg_percent = {(fx["name"], p["name"]) for fx in reg["effects"]
                    for p in fx["params"] if p.get("percent")}
@@ -471,44 +467,6 @@ def main():
     check("registry: keywords layer/use/as/block/alias/?/blend/fade/mode",
           [k["name"] for k in reg.get("keywords", [])] == ["layer", "use", "as", "block", "alias", "?", "blend", "fade", "mode"],
           str([k["name"] for k in reg.get("keywords", [])]))
-
-    # ---- POST /dsl/validate, when a server answers ----
-    try:
-        c = httpx.Client(base_url=BASE, timeout=30, trust_env=False)
-        c.get("/health").raise_for_status()
-        server_up = True
-    except Exception:
-        server_up = False
-        print("skip  /dsl/validate checks (no server on " + BASE + ")")
-    if server_up:
-        r = c.post("/dsl/validate", json={
-            "dsl": "layer channel_shift amount 3% fade screen 80%\nlayer scanline bands 12 fade normal\n",
-            "seed": 343})
-        body = r.json()
-        check("/dsl/validate accepts a good dsl",
-              r.status_code == 200 and body.get("valid") is True and body.get("layers") == 2,
-              r.text[:200])
-        check("/dsl/validate normalizes (values as written)",
-              body.get("normalized", "").startswith("layer channel_shift amount 3% fade screen 80%"),
-              body.get("normalized", "")[:120])
-        r = c.post("/dsl/validate", json={
-            "dsl": "layer scnaline bands 12 fade normal\nlayer scanline bandz 4 fade normal\n",
-            "seed": 343})
-        body = r.json()
-        check("/dsl/validate rejects with every error, dsl:line:col",
-              r.status_code == 200 and body.get("valid") is False
-              and len(body.get("errors", [])) == 2
-              and body["errors"][0].startswith("dsl:1:")
-              and body["errors"][1].startswith("dsl:2:"),
-              r.text[:300])
-        r = c.post("/dsl/validate", json={"dsl": "use preset vhs_ghost\n", "seed": 343})
-        check("/dsl/validate resolves use preset",
-              r.status_code == 200 and r.json().get("valid") is True, r.text[:200])
-        r = c.get("/builder/primitives")
-        reg2 = r.json()
-        check("/builder/primitives carries keywords + new dsl_syntax",
-              r.status_code == 200 and "keywords" in reg2
-              and "layer <effect>" in reg2.get("dsl_syntax", ""), "")
 
     print()
     if failures:
