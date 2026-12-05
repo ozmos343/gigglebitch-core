@@ -1,0 +1,32 @@
+# gigglebitch — the python glitch engine, as an installable package.
+#
+# distribution name `gigglebitch`, version 0.1.0. the rust extension
+# stays a separate maturin project (rust/gigglebitch-core/,
+# distribution `gigglebitch-core`, module `gigglebitch_core`) — no
+# name collision with this python distribution.
+#
+# package data: primitives.json (the dsl registry the parser and the
+# builder validate against) and shipped_presets/*.glitch (the 69
+# shipped presets the api seeds its global layer from, plus the 8
+# builtins in gigglebitch/presets.py — union 77, disjoint).
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gigglebitch"
+version = "0.1.0"
+description = "gigglebitch — a dsl-driven glitch image engine (29 effects, 20 blends, ascii palettes)"
+requires-python = ">=3.12"
+dependencies = [
+    "Pillow",
+    "numpy",
+    "httpx",
+]
+
+[tool.setuptools.packages.find]
+include = ["gigglebitch", "gigglebitch.filters"]
+
+[tool.setuptools.package-data]
+gigglebitch = ["primitives.json", "shipped_presets/*.glitch"]

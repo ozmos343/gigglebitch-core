@@ -176,14 +176,23 @@ _REGISTRY = None
 def _registry():
     """primitives.json, cached. None when the file cannot be found —
     the parser then validates names against the engine signatures
-    only, and skips enum-value checks."""
+    only, and skips enum-value checks. the registry ships as package
+    data (gigglebitch/primitives.json); a repo-root primitives.json
+    next to the package is the legacy fallback for a source checkout
+    that predates the split."""
     global _REGISTRY
     if _REGISTRY is None:
         try:
-            path = Path(__file__).resolve().parent.parent / "primitives.json"
-            _REGISTRY = json.loads(path.read_text(encoding="utf-8"))
+            import importlib.resources as _res
+            _REGISTRY = json.loads(
+                (_res.files("gigglebitch") / "primitives.json"
+                 ).read_text(encoding="utf-8"))
         except Exception:
-            _REGISTRY = False
+            try:
+                path = Path(__file__).resolve().parent.parent / "primitives.json"
+                _REGISTRY = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                _REGISTRY = False
     return _REGISTRY or None
 
 

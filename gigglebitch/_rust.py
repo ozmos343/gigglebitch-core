@@ -1,4 +1,5 @@
-"""the rust engine core, behind the GIGGLE_RUST_CORE flag (default off).
+"""the rust engine core, behind the GIGGLE_RUST_CORE flag (default off
+— python renders unless the flag or the sidecar url is set).
 
 the shim owns the pyo3 boundary and nothing else: it converts a
 compiled Pipeline's steps into plain data, calls
@@ -8,9 +9,10 @@ python (Pillow — notably WEBP), PNG encode stays in python
 (Pillow, same encoder), and the DSL stays python — the rust core
 never sees DSL text, preset names, or the store.
 
-flag: GIGGLE_RUST_CORE=1 routes renders through rust. the default
-stays python; cutover is oz's call, not a code change. the flag is
-read at call time (not import time) so tests and the live service
+flag: GIGGLE_RUST_CORE=1 routes renders through rust. the rust core
+is live via that flag (and the sidecar via GIGGLE_RENDERER_URL, see
+below); python remains the default when neither flag is set. the flag
+is read at call time (not import time) so tests and the live service
 can flip it without a restart of the python process — the systemd
 service still needs a restart to pick up a changed .env, as usual.
 
