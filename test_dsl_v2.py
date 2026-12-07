@@ -211,6 +211,35 @@ def main():
           r.returncode == 0 and r.stdout.strip() == "layer scanline bands 10 fade normal",
           r.stdout[:100] + r.stderr[:100])
 
+    # ---- trailing comments: # runs to end of line, anywhere ----
+    layers, errs = parse_layers(
+        "layer scanline bands 12 # the bands\nlayer invert # and invert\n", 343)
+    check("trailing comment: layer lines parse clean",
+          not errs and len(layers) == 2, str([e.format() for e in errs]))
+    plain, _ = parse_layers("layer scanline bands 12\nlayer invert\n", 343)
+    check("trailing comment: same layers as without the comment",
+          [l.effect for l in layers] == [l.effect for l in plain]
+          and {k: (v.raw, v.value) for k, v in layers[0].params.items()}
+          == {k: (v.raw, v.value) for k, v in plain[0].params.items()}, "")
+    layers, errs = parse_layers(
+        "sub soft { # a sub\n  layer blur radius 8 # inside the body\n} # closes it\nsoft\n", 343)
+    check("trailing comment: sub def + body + closing brace parse clean",
+          not errs and len(layers) == 1, str([e.format() for e in errs]))
+    layers, errs = parse_layers(
+        "layer blur( # a paren with a comment in it\n  radius: 8 # (parens here are inert)\n)\n", 343)
+    check("trailing comment: parens inside a comment do not unbalance the join",
+          not errs and len(layers) == 1, str([e.format() for e in errs]))
+    layers, errs = parse_layers("# only a comment\nlayer invert # tail\n", 343)
+    check("trailing comment: full-line comment + trailing comment together",
+          not errs and len(layers) == 1, str([e.format() for e in errs]))
+    try:
+        compile_dsl("layer nosuchfx 1 # note\n", 343)
+        check("trailing comment: error still points at the bad token", False, "it parsed")
+    except DslValidationError as e:
+        check("trailing comment: error still points at the bad token",
+              e.errors[0].line == 1 and "nosuchfx" in e.format_all()[0],
+              e.format_all()[0])
+
     # ---- no version marker ----
     try:
         compile_dsl("version 2\nlayer scanline bands 12 fade normal\n", 343)
@@ -342,7 +371,12 @@ def main():
                  "zero denominator fraction")
     expect_error("layer ascii palette dense cell 10px fade normal\nlayer scanline bands 12px fade normal\n",
                  "does not take px", "px on a count param")
-    expect_error("scanline bands 12\n", "is an effect", "bare effect line")
+    # the `layer` keyword is optional now (paren spec §1): a bare
+    # effect line is a layer, not an error.
+    _bl, _be = parse_layers("scanline bands 12\n")
+    check("bare effect line is a layer (keyword optional)",
+          not _be and len(_bl) == 1 and _bl[0].effect == "scanline"
+          and _bl[0].layer_keyword is False, str(_be))
 
     # ---- ranges (Dec 4 audit, applied): widened extremes parse,
     # out-of-range plain floats and % both fail naming the param ----
@@ -464,8 +498,8 @@ def main():
     check("registry: dsl_syntax is the new syntax",
           "layer <effect>" in reg["dsl_syntax"] and "param=value" not in reg["dsl_syntax"]
           and "| blend" not in reg["dsl_syntax"], "")
-    check("registry: keywords layer/use/as/block/alias/?/blend/fade/mode",
-          [k["name"] for k in reg.get("keywords", [])] == ["layer", "use", "as", "block", "alias", "?", "blend", "fade", "mode"],
+    check("registry: keywords layer/use/as/sub/alias/?/$/!/blend/fade/mode/parens",
+          [k["name"] for k in reg.get("keywords", [])] == ["layer", "use", "as", "sub", "alias", "?", "$", "!", "blend", "fade", "mode", "parens"],
           str([k["name"] for k in reg.get("keywords", [])]))
 
     print()

@@ -71,7 +71,7 @@ name collision with this python distribution (`gigglebitch`).
   - `_rust.py` — the rust shim: flag, sidecar client, fallback chain
 - `rust/gigglebitch-core/` — the rust core + standalone renderer
 - `rust-core-samples/` — py-vs-rust render pairs + glyph samples
-- `specs/` — design docs (dsl, blocks + aliases, rust core, palettes)
+- `specs/` — design docs (dsl, subs + aliases, rust core, palettes)
 - `legacy-js-engine/` — the retired js renderer, kept for reference
 - `assets/demo-tower.webp` — the demo image the tests render
 - `capture_baseline.py` + `test_baseline.json` — the render baseline
@@ -83,7 +83,8 @@ name collision with this python distribution (`gigglebitch`).
 .venv/bin/python test_blends.py    # blend batch + blend/fade words
 .venv/bin/python test_effects.py   # blur / edges / invert
 .venv/bin/python test_ascii_features.py  # ascii jitter + set-palette modes
-.venv/bin/python test_blocks.py    # blocks + aliases
+.venv/bin/python test_subs.py    # subs + args
+.venv/bin/python test_paren.py    # paren form + layer-optional
 .venv/bin/python test_dsl_v2.py    # parser, converter, baseline proof
 .venv/bin/python test_memory.py    # determinism, automata, simd dispatch
 .venv/bin/python test_rust.py      # in-process rust core (needs the extension built)
