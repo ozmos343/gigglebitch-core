@@ -340,15 +340,19 @@ def main():
           "")
 
     # ---------- POST /dsl/validate ----------
+    # trust_env=False: this VM sets an egress proxy in the
+    # environment and bare httpx calls choke on it (InvalidURL on
+    # the no_proxy list) — localhost must never go via the proxy.
     try:
-        r = httpx.get(BASE + "/health", timeout=5)
+        r = httpx.get(BASE + "/health", timeout=5, trust_env=False)
         r.raise_for_status()
     except Exception:
         print(f"skip  /dsl/validate checks (no server on {BASE})")
     else:
         def validate(dsl):
             r = httpx.post(BASE + "/dsl/validate",
-                           json={"dsl": dsl, "seed": 343}, timeout=30)
+                           json={"dsl": dsl, "seed": 343}, timeout=30,
+                           trust_env=False)
             r.raise_for_status()
             return r.json()
         out = validate("blur(radius: 8)\ninvert\n")
