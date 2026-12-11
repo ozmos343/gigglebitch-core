@@ -1,0 +1,15 @@
+{
+  "name": "gigglebitch-core",
+  "description": "the gigglebitch glitch engine: python package (dsl, pipeline, effects, blends, detectors, presets) plus the rust core and standalone renderer sidecar",
+  "prose": ["README.md", "specs/", "gigglebitch/VENDORED.md", "legacy-js-engine/README.md"],
+  "surfaces": [
+    {"kind": "python-package", "path": "gigglebitch/", "entry": "gigglebitch/__init__.py", "dsl": "gigglebitch/dsl.py", "registry": "gigglebitch/primitives.json", "rust_shim": "gigglebitch/_rust.py"},
+    {"kind": "rust-crate", "path": "rust/gigglebitch-core/", "entry": "rust/gigglebitch-core/src/lib.rs", "binary": "rust/gigglebitch-core/src/bin/gigglebitch-renderer.rs"},
+    {"kind": "cli", "path": "capture_baseline.py"},
+    {"kind": "cli", "path": "gigglebitch/convert_v1.py"}
+  ],
+  "doc_conventions": {
+    "python": "module + public class/function docstrings, lowercase, rationale-first",
+    "rust": "//! module docs and /// item docs, lowercase, rationale-first"
+  }
+}

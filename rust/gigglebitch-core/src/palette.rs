@@ -46,6 +46,10 @@ pub const BUILTIN_PALETTES: [(&str, &str); 16] = [
     ("phoneme_soup", "  əɪʊæɔŋʃ"),
 ];
 
+/// the glyph string for a builtin palette name, darkest first,
+/// or None. mirrors PALETTES in gigglebitch/filters/ascii.py —
+/// the two tables must agree; user palettes arrive as explicit
+/// characters and never come through here.
 pub fn builtin_palette(name: &str) -> Option<&'static str> {
     BUILTIN_PALETTES
         .iter()

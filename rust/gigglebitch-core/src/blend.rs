@@ -136,6 +136,8 @@ pub const BLEND_NAMES: [&str; 20] = [
     "divide",
 ];
 
+/// is `name` one of the 20 blend words? the sidecar validates
+/// step data with this before rendering.
 pub fn is_blend(name: &str) -> bool {
     BLEND_NAMES.contains(&name)
 }

@@ -85,6 +85,9 @@ impl Glyph {
     }
 }
 
+/// the bundled fonts (mono / sans / emoji), parsed lazily on
+/// first use and shared process-wide — ascii renders never pay
+/// font parsing per render, and no font file is read from disk.
 pub struct FontSet {
     mono_bytes: &'static [u8],
     sans_bytes: &'static [u8],

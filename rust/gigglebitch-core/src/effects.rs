@@ -25,6 +25,10 @@ pub mod glitch2;
 pub mod imagefx;
 pub mod parity;
 
+/// everything one effect step may touch, lent by the pipeline.
+/// effects write only `out` (every pixel) and push warnings;
+/// input/history are read-only so a step can never corrupt the
+/// accumulator or the snapshot it is ghosting from.
 pub struct EffectCtx<'a> {
     /// the accumulator going into this step (read-only).
     pub input: &'a Frame,
@@ -47,6 +51,9 @@ pub struct EffectCtx<'a> {
     pub warnings: &'a mut Vec<String>,
 }
 
+/// one effect implementation. Err(String) aborts the render with
+/// that message — reserved for parameter/shape errors the dsl
+/// validation should have caught, i.e. a boundary divergence.
 pub type EffectFn = fn(&mut EffectCtx, &Params) -> Result<(), String>;
 
 /// the full effect registry: the 21 ported effects plus the 8
@@ -84,10 +91,14 @@ pub const EFFECT_NAMES: [&str; 29] = [
     "scan",
 ];
 
+/// is `name` a registered effect word? sidecar step validation.
 pub fn is_effect(name: &str) -> bool {
     EFFECT_NAMES.contains(&name)
 }
 
+/// dispatch one step by effect name. an unknown name is an Err,
+/// never a silent no-op — it means the dsl registry and this
+/// core have diverged.
 pub fn apply_effect(name: &str, ctx: &mut EffectCtx, params: &Params) -> Result<(), String> {
     let f: EffectFn = match name {
         "channel_shift" => glitch1::channel_shift,

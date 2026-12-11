@@ -31,6 +31,9 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use xxhash_rust::xxh64::xxh64;
 
+/// the per-step rng stream type. ChaCha8: deterministic across
+/// platforms and versions, which is the whole point — a render
+/// must reproduce byte-identically anywhere.
 pub type StepRng = ChaCha8Rng;
 
 /// the per-step seed for (seed, index, effect_name).
