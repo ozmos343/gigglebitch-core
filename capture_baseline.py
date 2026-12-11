@@ -30,6 +30,9 @@ DEMO = HERE / "assets" / "demo-tower.webp"
 
 
 def main():
+    """cli entry: capture every preset's render hash to a json file.
+    argv is <w> <h> <out.json> [preset,...] — see module docstring.
+    """
     w, h, out_path = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
     src = Image.open(DEMO).convert("RGB")
     src.thumbnail((w, h))
@@ -50,6 +53,9 @@ def main():
 
 
 def render_png(pipeline, img):
+    """render a pipeline on a copy of img and return PNG bytes — the
+    exact bytes the baseline hashes, so test and capture agree.
+    """
     out = pipeline.run(img.copy())
     buf = io.BytesIO()
     out.save(buf, format="PNG")

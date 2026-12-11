@@ -17,6 +17,13 @@
 # rust/gigglebitch-core/src/effects/parity.rs — read there for the
 # behaviour, not here.
 
+"""the glitché-parity effects: rust-only stubs (see below).
+
+the classes carry names and parameters so the dsl compiles them;
+apply() raises on the python path. behaviour lives in
+rust/gigglebitch-core/src/effects/parity.rs.
+"""
+
 from gigglebitch.core import Effect, register, EFFECTS
 
 _RUST_ONLY = (

@@ -1,4 +1,13 @@
-# gigglebitch/filters/ascii.py
+"""ascii rendering: glyphs picked by a detector field.
+
+PALETTES maps names to glyph strings, darkest first. how a glyph
+is chosen from the string is the palette mode (ramp / density /
+second / bag — see PALETTE_MODES below); which field drives the
+choice is the detector (gigglebitch.detectors). the api may
+resolve a palette name itself and hand the characters in via
+palette_chars, in which case PALETTES is never consulted.
+"""
+
 import math
 
 import numpy as np
@@ -115,6 +124,18 @@ def _dist_sample(np_rng, dist, scale):
 
 @register(EFFECTS)
 class Ascii(Effect):
+    """render the image as glyphs on a cell grid over a black canvas.
+
+    palette: a PALETTES name, or "random". detector: which field
+    picks glyphs. cell: glyph cell size in px (the render's cost
+    knob — smaller cells, more glyphs). color: tint glyphs with the
+    cell's colour instead of white. stochastic: dither the glyph
+    index. jitter/rotation displace glyphs within their cells.
+    palette_mode/second_detector: see PALETTE_MODES. after a render,
+    last_palette_* record what was actually used and any warnings
+    (e.g. density mode dropping glyphs the font can't draw), which
+    the api surfaces to the user.
+    """
     name = "ascii"
     def __init__(self, palette="dense", detector="lightness", cell=10,
                  font_size=None, color=True, bg=(0, 0, 0), stochastic=False,
@@ -337,6 +358,10 @@ class Ascii(Effect):
 
 @register(EFFECTS)
 class GhostAscii(Ascii):
+    """ascii composited over a dimmed copy of the original: the photo
+    shows through at `dim` brightness, glyphs mask over it at
+    glyph_opacity. palette defaults to "random" here, unlike Ascii.
+    """
     name = "ghost_ascii"
     def __init__(self, palette="random", detector="lightness", cell=10,
                  font_size=None, dim=0.35, glyph_opacity=1.0, stochastic=False,

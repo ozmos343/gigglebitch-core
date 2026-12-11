@@ -1,4 +1,18 @@
-# gigglebitch/filters/glitch.py
+"""the glitch effects: channel shifts, pixel sorting, corruption,
+warps, automata — everything that isn't ascii, blur/edges/invert
+(also here), or a rust-only parity effect (filters/parity.py).
+
+each class registers itself into EFFECTS under its dsl `name`;
+constructor parameters are the dsl parameters, already validated
+and range-rolled by gigglebitch.dsl before construction. apply()
+takes float32 RGB in [0, 1] and a per-step seeded rng: every
+random choice must come from that rng (or a numpy rng seeded
+from it), never global randomness, or renders stop reproducing.
+reductions that feed comparisons/sorts use float64 means so
+results don't flip with numpy's SIMD dispatch — see the inline
+comments where that matters.
+"""
+
 import io
 import math
 import numpy as np
@@ -7,6 +21,9 @@ from gigglebitch.core import Effect, register, EFFECTS, fit_array
 
 @register(EFFECTS)
 class ChannelShift(Effect):
+    """roll each channel by its own random offset (amount = fraction of
+    width; vertical is damped to 0.3x). wraps around the edges.
+    """
     name = "channel_shift"
     def __init__(self, amount=0.02):
         self.amount = amount
@@ -22,6 +39,7 @@ class ChannelShift(Effect):
 
 @register(EFFECTS)
 class ScanlineShift(Effect):
+    """roll `bands` random horizontal bands sideways by up to 15% of width."""
     name = "scanline"
     def __init__(self, bands=12):
         self.bands = bands
@@ -37,6 +55,10 @@ class ScanlineShift(Effect):
 
 @register(EFFECTS)
 class PixelSort(Effect):
+    """sort pixels brighter than thresh (0-255 luminance; random when
+    unset) along rows or columns, every 1-3 lines. stable sort, so
+    tied luminance resolves by index on every CPU.
+    """
     name = "pixel_sort"
     def __init__(self, thresh=None, axis="col"):
         self.thresh = thresh
@@ -68,6 +90,7 @@ class PixelSort(Effect):
 
 @register(EFFECTS)
 class BlockDisplace(Effect):
+    """copy `blocks` random rectangles to random destinations."""
     name = "block_displace"
     def __init__(self, blocks=8):
         self.blocks = blocks
@@ -85,6 +108,10 @@ class BlockDisplace(Effect):
 
 @register(EFFECTS)
 class JpegCorrupt(Effect):
+    """encode as JPEG, flip random bytes past the header, decode what
+    survives. a decode failure returns the input untouched — the
+    corruption is allowed to fail, the render is not.
+    """
     name = "jpeg_corrupt"
     def __init__(self, hits=12):
         self.hits = hits
@@ -133,6 +160,9 @@ def _sliding_mean_same_2d(a, w):
 
 @register(EFFECTS)
 class ChannelSmear(Effect):
+    """smear one channel (random when unset) along rows or columns:
+    each pixel becomes the max (or mean) of a trailing window.
+    """
     name = "channel_smear"
     def __init__(self, window=40, mode="max", channel=None, axis="row"):
         self.window = window
@@ -160,6 +190,9 @@ class ChannelSmear(Effect):
 
 @register(EFFECTS)
 class ThresholdDither(Effect):
+    """ordered Bayer dithering to `levels` steps per channel; the
+    matrix rolls per channel unless per_channel is off.
+    """
     name = "dither"
     def __init__(self, levels=4, per_channel=True):
         self.levels = levels
@@ -179,6 +212,7 @@ class ThresholdDither(Effect):
 
 @register(EFFECTS)
 class RowEcho(Effect):
+    """copy random rows downward at a random stride, 1-3 echoes each."""
     name = "row_echo"
     def __init__(self, echoes=6, max_gap=60):
         self.echoes = echoes
@@ -198,6 +232,9 @@ class RowEcho(Effect):
 
 @register(EFFECTS)
 class VoronoiShatter(Effect):
+    """split the image into `cells` Voronoi shards and roll each shard
+    by its own small offset, so the picture cracks along the seams.
+    """
     name = "voronoi_shatter"
     def __init__(self, cells=12, max_shift=0.06):
         self.cells = cells
@@ -221,6 +258,9 @@ class VoronoiShatter(Effect):
 
 @register(EFFECTS)
 class MoireWeave(Effect):
+    """add a sinusoidal grating (freq/angle random when unset), scaled
+    by amp and weighted toward the bright parts.
+    """
     name = "moire"
     def __init__(self, freq=None, amp=0.25, angle=None):
         self.freq = freq
@@ -241,6 +281,9 @@ class MoireWeave(Effect):
 
 @register(EFFECTS)
 class BitPlaneSlice(Effect):
+    """keep one bit plane of each channel (random 1-6 when unset) and
+    stretch it to full range — the image as a single bit of itself.
+    """
     name = "bit_plane"
     def __init__(self, plane=None):
         self.plane = plane
@@ -253,6 +296,9 @@ class BitPlaneSlice(Effect):
 
 @register(EFFECTS)
 class ChromaQuantizeDrift(Effect):
+    """split hue into `buckets` bands and rotate each band by its own
+    random offset (up to drift of the wheel); saturation/value keep.
+    """
     name = "chroma_drift"
     def __init__(self, buckets=6, drift=0.5):
         self.buckets = buckets
@@ -271,6 +317,10 @@ class ChromaQuantizeDrift(Effect):
 
 @register(EFFECTS)
 class FeedbackDecay(Effect):
+    """ghost the state from before the previous layer back over the
+    current one, `gens` times, rolling by up to `shift` px and
+    decaying by `decay` each generation. the only history reader.
+    """
     name = "feedback"
     uses_history = True
     def __init__(self, gens=3, decay=0.6, shift=4):
@@ -300,6 +350,9 @@ class FeedbackDecay(Effect):
 
 @register(EFFECTS)
 class SineWarp(Effect):
+    """roll each row sideways by a sine of its y position (amp =
+    fraction of width, wavelength in px, random when unset).
+    """
     name = "sine_warp"
     def __init__(self, amp=0.02, wavelength=None):
         self.amp = amp
@@ -318,6 +371,9 @@ class SineWarp(Effect):
 
 @register(EFFECTS)
 class HistogramKidnap(Effect):
+    """remap luminance ranks onto a target distribution — flat,
+    bimodal, or ramp (randomly inverted) — preserving hue ratios.
+    """
     name = "hist_kidnap"
     def __init__(self, target="ramp"):
         self.target = target
@@ -509,6 +565,10 @@ class Invert(Effect):
 
 @register(EFFECTS)
 class CellularErosion(Effect):
+    """threshold luminance to a grid, flip `density` of the cells,
+    run Conway generations, then erode (darken) or grow (brighten)
+    where the automaton lives.
+    """
     name = "automata"
     def __init__(self, iterations=6, thresh=0.5, density=0.05, mode="erode"):
         self.iterations = iterations
