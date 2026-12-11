@@ -1,4 +1,12 @@
-# gigglebitch/core.py
+"""the pipeline core: registries, the Effect contract, Pipeline.
+
+everything renders as float32 RGB in [0, 1] (see Pipeline for why
+float32 and how history/snapshots work). effects and detectors
+self-register by name at import time; the dsl compiler and the
+rust shim both resolve names through these tables, so a name
+missing here is a name no layer can use.
+"""
+
 import random
 import hashlib
 import numpy as np
@@ -9,18 +17,36 @@ EFFECTS = {}
 DETECTORS = {}
 
 def register(table):
+    """decorator factory: @register(EFFECTS) files a class under its
+    `name` attribute. registration is import-time and unconditional —
+    importing a filter module is what makes its effects available.
+    """
     def deco(cls):
         table[cls.name] = cls
         return cls
     return deco
 
 class Effect:
+    """base class for every effect. subclasses set `name` (the dsl
+    word) and implement apply(arr, rng, history=None) -> arr, where
+    arr is float32 RGB in [0, 1] and rng is a random.Random seeded
+    per step by Pipeline. set uses_history = True only if apply reads
+    history[-2] (the state before the previous layer); that flag is
+    what makes Pipeline keep snapshots at all, so it costs memory
+    and stays opt-in. apply may return a different shape — Pipeline
+    fits it back — but same-shape is the norm.
+    """
     name = "base"
     uses_history = False
     def apply(self, arr, rng, history=None):
         return arr
 
 def fit_array(arr, shape):
+    """resize arr to (h, w) = shape, via Pillow, clipping to [0, 1]
+    first. the escape hatch for effects that change dimensions
+    (ascii cells, rotate): the accumulator's shape never changes
+    mid-pipeline, so every layer output is fitted back to it.
+    """
     if arr.shape[:2] == shape:
         return arr
     im = Image.fromarray((np.clip(arr, 0, 1) * 255).astype(np.uint8))
@@ -57,6 +83,17 @@ class Pipeline:
     # accumulator after every effect step and after every sub
     # exit. enter/exit ops take no rng and consume no index, so a
     # sub used twice rolls differently, like `use` today.
+    """a compiled stack of steps, ready to run on an image.
+
+    constructed by gigglebitch.dsl.compile_dsl (or by hand: steps is
+    a list of ("fx", effect, blend) / ("enter",) / ("exit", blend)
+    ops — see the comment block above for the op semantics, the
+    float32 rationale, and the lazy-history contract). run(img)
+    returns a Pillow RGB image the same size as the input. the same
+    (seed, steps, input) renders byte-identically only with
+    PYTHONHASHSEED=0, because per-step rngs derive from hash(); the
+    rust path removes that caveat (see gigglebitch._rust).
+    """
     def __init__(self, steps, seed=0, history_depth=2):
         self.steps = steps
         self.seed = seed
@@ -108,4 +145,9 @@ class Pipeline:
         return Image.fromarray((np.clip(acc, 0, 1) * 255).astype(np.uint8))
 
 def seed_from(name, salt):
+    """stable 32-bit seed from a name and a salt, via sha256. unlike
+    hash(), this is identical across processes and PYTHONHASHSEED
+    values — use it wherever a seed must survive a restart (preset
+    names, stored renders).
+    """
     return int(hashlib.sha256(f"{name}:{salt}".encode()).hexdigest()[:8], 16)

@@ -1,4 +1,12 @@
-# gigglebitch/presets.py
+"""the 8 builtin presets, plus loading .glitch files from a folder.
+
+builtins are dsl text, not compiled pipelines: they compile per
+seed like any user preset, so ranges in them roll per render.
+the other 69 shipped presets live as .glitch files in
+shipped_presets/ and are seeded into the store by the api; this
+module only knows the builtins and an explicit folder.
+"""
+
 from pathlib import Path
 from gigglebitch.dsl import compile_dsl
 
@@ -45,6 +53,10 @@ layer bit_plane plane 3..6 fade overlay 0.25
 }
 
 def load_preset_dir(folder=None):
+    """read every *.glitch in folder into {stem: text}. a missing
+    folder is an empty dict, not an error — callers probe optional
+    preset dirs. folder=None means a presets/ dir beside this file.
+    """
     if folder is None:
         folder = Path(__file__).parent / "presets"
     else:
@@ -54,6 +66,10 @@ def load_preset_dir(folder=None):
     return {f.stem: f.read_text(encoding="utf-8") for f in folder.glob("*.glitch")}
 
 def get_preset(name, seed, folder=None):
+    """compile a preset by name: builtins first, then folder's .glitch
+    files. raises KeyError for an unknown name. returns a Pipeline
+    seeded with `seed`, ready to run.
+    """
     text = PRESETS.get(name)
     if text is None:
         ext_presets = load_preset_dir(folder)
